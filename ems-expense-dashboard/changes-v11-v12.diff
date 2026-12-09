@@ -1,0 +1,1300 @@
+diff --git a/src/landing/components/AnimatedKpiCard.jsx b/src/landing/components/AnimatedKpiCard.jsx
+index bce961b..94b0232 100644
+--- a/src/landing/components/AnimatedKpiCard.jsx
++++ b/src/landing/components/AnimatedKpiCard.jsx
+@@ -55,7 +55,6 @@ const CLICK_FX = {
+     rejected: rejectFx,
+ }
+ 
+-const BAR_HEIGHTS = [22, 34, 28, 46, 40, 62, 88]
+ 
+ /** Animates 0 → target once per target change. */
+ function useCountUp(target, duration = 900) {
+@@ -164,11 +163,7 @@ export default function AnimatedKpiCard({ title, value, variant, index, total, s
+                         )}
+                     </div>
+                 </div>
+-                <div className="tfx-kpi-bars" aria-hidden>
+-                    {BAR_HEIGHTS.map((h, n) => (
+-                        <i key={n} style={{ '--h': `${h}%`, '--n': n }} />
+-                    ))}
+-                </div>
++                {/* v11: small bar graphs removed from all cards */}
+             </div>
+             <div className="tfx-kpi-progress">
+                 <div className="track">
+diff --git a/src/landing/components/FieldsMenu.jsx b/src/landing/components/FieldsMenu.jsx
+new file mode 100644
+index 0000000..5527d88
+--- /dev/null
++++ b/src/landing/components/FieldsMenu.jsx
+@@ -0,0 +1,157 @@
++/**
++ * v12 — "Fields (n/m)" dropdown under the Expense Claim / Expense Advance tabs.
++ * Tick a field to show its MIS column, untick to hide it. At least one field stays visible.
++ * The menu renders into <body> so the MIS panel's overflow / transform can't clip it.
++ */
++import { useEffect, useRef, useState } from 'react'
++import { createPortal } from 'react-dom'
++
++export default function FieldsMenu({ columns, hidden, onToggle, onShowAll }) {
++    const [pos, setPos] = useState(null)
++    const buttonRef = useRef(null)
++    const menuRef = useRef(null)
++
++    useEffect(() => {
++        if (!pos) return
++        const onDown = (e) => {
++            if (buttonRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return
++            setPos(null)
++        }
++        const close = () => setPos(null)
++        document.addEventListener('mousedown', onDown)
++        window.addEventListener('resize', close)
++        window.addEventListener('scroll', close, true)
++        return () => {
++            document.removeEventListener('mousedown', onDown)
++            window.removeEventListener('resize', close)
++            window.removeEventListener('scroll', close, true)
++        }
++    }, [pos])
++
++    const shown = columns.length - columns.filter((c) => hidden.has(c.key)).length
++    const toggleMenu = () => {
++        if (pos) {
++            setPos(null)
++            return
++        }
++        const r = buttonRef.current.getBoundingClientRect()
++        setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) })
++    }
++
++    return (
++        <>
++            <button ref={buttonRef} type="button" className="tfx-btn secondary sm" aria-haspopup="true" aria-expanded={Boolean(pos)} onClick={toggleMenu}>
++                <i className="ri-layout-column-line" aria-hidden />
++                Fields ({shown}/{columns.length})
++                <i className="ri-arrow-down-s-line" aria-hidden />
++            </button>
++            {pos
++                ? createPortal(
++                      <div
++                          ref={menuRef}
++                          role="menu"
++                          aria-label="Show or hide fields"
++                          style={{
++                              position: 'fixed',
++                              top: pos.top,
++                              right: pos.right,
++                              zIndex: 2147483000,
++                              width: 260,
++                              maxHeight: 'min(420px, 70vh)',
++                              display: 'flex',
++                              flexDirection: 'column',
++                              background: '#fff',
++                              border: '1px solid #e2e8f0',
++                              borderRadius: 14,
++                              boxShadow: '0 18px 40px rgba(15,23,42,.18)',
++                              fontFamily: 'Inter, system-ui, sans-serif',
++                          }}
++                      >
++                          <div
++                              style={{
++                                  display: 'flex',
++                                  alignItems: 'center',
++                                  justifyContent: 'space-between',
++                                  padding: '10px 14px',
++                                  borderBottom: '1px solid #f1f5f9',
++                              }}
++                          >
++                              <span style={{ fontSize: 12, fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: '.08em' }}>Fields</span>
++                              <button
++                                  type="button"
++                                  onClick={onShowAll}
++                                  style={{ border: 0, background: 'transparent', color: '#0f6b7a', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
++                              >
++                                  Show all
++                              </button>
++                          </div>
++                          <div style={{ overflowY: 'auto', padding: '6px 6px 8px' }}>
++                              {columns.map((c) => {
++                                  const visible = !hidden.has(c.key)
++                                  const locked = visible && shown <= 1
++                                  return (
++                                      <label
++                                          key={c.key}
++                                          style={{
++                                              display: 'flex',
++                                              alignItems: 'center',
++                                              gap: 10,
++                                              padding: '7px 8px',
++                                              borderRadius: 8,
++                                              fontSize: 13,
++                                              color: '#1f2937',
++                                              cursor: locked ? 'not-allowed' : 'pointer',
++                                              opacity: locked ? 0.6 : 1,
++                                          }}
++                                      >
++                                          <input
++                                              type="checkbox"
++                                              checked={visible}
++                                              disabled={locked}
++                                              onChange={() => onToggle(c.key)}
++                                              style={{ width: 16, height: 16, accentColor: '#0f6b7a', cursor: 'inherit' }}
++                                          />
++                                          <span>{typeof c.label === 'string' && c.label.trim() ? c.label : c.key}</span>
++                                      </label>
++                                  )
++                              })}
++                          </div>
++                      </div>,
++                      document.body
++                  )
++                : null}
++        </>
++    )
++}
++
++const STORAGE_KEY = 'ems_mis_hidden_cols'
++
++/** Hidden-column choice per MIS tab, remembered in this browser. */
++export function useHiddenColumns(tabKey, columns) {
++    const [byTab, setByTab] = useState(() => {
++        try {
++            return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}
++        } catch {
++            return {}
++        }
++    })
++    const save = (next) => {
++        try {
++            localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
++        } catch {
++            /* private window / storage blocked — keep it for this session only */
++        }
++        return next
++    }
++    const hidden = new Set(Array.isArray(byTab[tabKey]) ? byTab[tabKey] : [])
++    const visibleColumns = columns.filter((c) => !hidden.has(c.key))
++    const toggle = (key) =>
++        setByTab((prev) => {
++            const set = new Set(Array.isArray(prev[tabKey]) ? prev[tabKey] : [])
++            if (set.has(key)) set.delete(key)
++            else if (columns.filter((c) => !set.has(c.key)).length > 1) set.add(key)
++            return save({ ...prev, [tabKey]: [...set] })
++        })
++    const showAll = () => setByTab((prev) => save({ ...prev, [tabKey]: [] }))
++    return { hidden, visibleColumns, toggle, showAll }
++}
+diff --git a/src/landing/components/FinanceMis.jsx b/src/landing/components/FinanceMis.jsx
+index 375d3c2..cc68b67 100644
+--- a/src/landing/components/FinanceMis.jsx
++++ b/src/landing/components/FinanceMis.jsx
+@@ -7,8 +7,10 @@
+  * Selection is across every record in the view (all tabs, all pages); "Select all" and the header
+  * checkbox pick them all. Export with nothing selected downloads every record (`exportRecords`).
+  */
+-import { useEffect, useMemo, useRef, useState } from 'react'
++import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+ import StatusBadge from './StatusBadge.jsx'
++import FieldsMenu, { useHiddenColumns } from './FieldsMenu.jsx'
++import RecordWorkflowPanel, { ViewButton } from './RecordWorkflowPanel.jsx'
+ import { buildColumnsCsv, downloadRecordsCsv } from '../../lib/exportRecordsCsv.js'
+ 
+ const PAGE_SIZE = 10
+@@ -23,6 +25,41 @@ function rowTone(row) {
+     return 'teal'
+ }
+ 
++/** v12 — arrow next to a record: opens / closes its Workflow Tracker accordion. */
++function WorkflowToggle({ open, onClick }) {
++    const label = open ? 'Hide workflow tracker' : 'Show workflow tracker'
++    return (
++        <button
++            type="button"
++            aria-expanded={open}
++            aria-label={label}
++            title={label}
++            onClick={(e) => {
++                e.stopPropagation()
++                onClick()
++            }}
++            style={{
++                width: 28,
++                height: 28,
++                display: 'inline-flex',
++                alignItems: 'center',
++                justifyContent: 'center',
++                borderRadius: 8,
++                border: `1px solid ${open ? 'rgba(30,136,229,.45)' : '#e2e8f0'}`,
++                background: open ? 'rgba(30,136,229,.1)' : '#fff',
++                color: open ? '#1E88E5' : '#64748b',
++                cursor: 'pointer',
++            }}
++        >
++            <i
++                className="ri-arrow-down-s-line"
++                aria-hidden
++                style={{ fontSize: 18, lineHeight: 1, transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }}
++            />
++        </button>
++    )
++}
++
+ function Checkbox({ checked, indeterminate = false, onChange, label }) {
+     const ref = useRef(null)
+     useEffect(() => {
+@@ -76,6 +113,14 @@ export default function FinanceMis({
+     const [selected, setSelected] = useState(() => new Set())
+     const [confirmRows, setConfirmRows] = useState(null)
+     const [exporting, setExporting] = useState(false)
++    /** v12 — record whose Workflow Tracker accordion is open (rowKey). */
++    const [openKey, setOpenKey] = useState(null)
++    /** v12 — Fields dropdown: hidden MIS columns per tab. */
++    const { hidden: hiddenColumns, visibleColumns, toggle: toggleColumn, showAll: showAllColumns } = useHiddenColumns(activeTab, columns)
++    const tableMinWidth =
++        visibleColumns.length === columns.length
++            ? minTableWidth
++            : Math.max(900, Math.round((minTableWidth * (visibleColumns.length + 2)) / (columns.length + 2)))
+ 
+     useEffect(() => setPage(1), [activeTab, activeView, cardFilter, slaFilter, searchQuery, rows])
+     // A new view, scope (Me / My Team) or reload drops a stale selection.
+@@ -223,10 +268,14 @@ export default function FinanceMis({
+                             </button>
+                         ) : null}
+                     </div>
+-                    <button type="button" className="tfx-btn secondary sm" disabled={!exportList.length || exporting} onClick={handleExport}>
+-                        <i className={`ri-download-2-line ${exporting ? 'animate-pulse' : ''}`} aria-hidden />
+-                        {exporting ? 'Exporting…' : `Export (${exportList.length})`}
+-                    </button>
++                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
++                        {/* v12 — show / hide MIS fields for this tab */}
++                        <FieldsMenu columns={columns} hidden={hiddenColumns} onToggle={toggleColumn} onShowAll={showAllColumns} />
++                        <button type="button" className="tfx-btn secondary sm" disabled={!exportList.length || exporting} onClick={handleExport}>
++                            <i className={`ri-download-2-line ${exporting ? 'animate-pulse' : ''}`} aria-hidden />
++                            {exporting ? 'Exporting…' : `Export (${exportList.length})`}
++                        </button>
++                    </div>
+                 </div>
+             </div>
+ 
+@@ -328,13 +377,14 @@ export default function FinanceMis({
+                     <>
+                         {/* Desktop — P2P row-card table, scrolls sideways for the finance fields */}
+                         <div className="fmis-scroll hidden min-[640px]:block">
+-                            <table className="rfx-table fmis-table border-separate border-spacing-x-0 border-spacing-y-2.5" style={{ minWidth: minTableWidth }}>
++                            <table className="rfx-table fmis-table border-separate border-spacing-x-0 border-spacing-y-2.5" style={{ minWidth: tableMinWidth }}>
+                                 <thead>
+                                     <tr>
+                                         <th className="tfx-th fmis-check-cell px-3 py-3">
+                                             <Checkbox checked={allSelected} indeterminate={someSelected} onChange={toggleAll} label="Select all records" />
+                                         </th>
+-                                        {columns.map((c) => (
++                                        <th className="tfx-th px-1 py-3" aria-label="Workflow" />
++                                        {visibleColumns.map((c) => (
+                                             <th
+                                                 key={c.key}
+                                                 className={`tfx-th px-3 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500 last:pr-5 ${c.align === 'right' ? 'text-right' : 'text-left'}`}
+@@ -342,26 +392,50 @@ export default function FinanceMis({
+                                                 {c.label}
+                                             </th>
+                                         ))}
++                                        <th className="tfx-th px-3 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500 last:pr-5 text-right">Action</th>
+                                     </tr>
+                                 </thead>
+                                 <tbody>
+                                     {pageRows.map((row, i) => {
+                                         const isSel = selected.has(rowKey(row))
++                                        const isOpen = openKey === rowKey(row)
+                                         return (
+-                                            <tr key={rowKey(row)} className={`rfx-row tone-${rowTone(row)} cursor-pointer${isSel ? ' is-selected' : ''}`} style={{ '--r': i }} onClick={() => onRowClick?.(row)}>
+-                                                <td className="fmis-check-cell px-3">
+-                                                    <Checkbox checked={isSel} onChange={() => toggleRow(row)} label={`Select ${row.id}`} />
+-                                                </td>
+-                                                {columns.map((c) => (
+-                                                    <td
+-                                                        key={c.key}
+-                                                        className={`px-3 last:pr-5 ${c.valign === 'top' ? 'align-top' : 'align-middle'}${c.align === 'right' ? ' text-right whitespace-nowrap' : ''}`}
+-                                                        style={c.width ? { maxWidth: c.width } : undefined}
+-                                                    >
+-                                                        {c.render(row, ctx)}
++                                            <Fragment key={rowKey(row)}>
++                                                <tr className={`rfx-row tone-${rowTone(row)} cursor-pointer${isSel ? ' is-selected' : ''}`} style={{ '--r': i }} onClick={() => onRowClick?.(row)}>
++                                                    <td className="fmis-check-cell px-3">
++                                                        <Checkbox checked={isSel} onChange={() => toggleRow(row)} label={`Select ${row.id}`} />
++                                                    </td>
++                                                    <td className="px-1 align-middle" onClick={(e) => e.stopPropagation()}>
++                                                        <WorkflowToggle open={isOpen} onClick={() => setOpenKey(isOpen ? null : rowKey(row))} />
++                                                    </td>
++                                                    {visibleColumns.map((c) => (
++                                                        <td
++                                                            key={c.key}
++                                                            className={`px-3 last:pr-5 ${c.valign === 'top' ? 'align-top' : 'align-middle'}${c.align === 'right' ? ' text-right whitespace-nowrap' : ''}`}
++                                                            style={c.width ? { maxWidth: c.width } : undefined}
++                                                        >
++                                                            {c.render(row, ctx)}
++                                                        </td>
++                                                    ))}
++                                                    <td className="px-3 last:pr-5 align-middle text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
++                                                        {/* v12 — opens the record's Kissflow form (same as a row click) */}
++                                                        <ViewButton onClick={() => onRowClick?.(row)} label={`View ${row.id}`} />
+                                                     </td>
+-                                                ))}
+-                                            </tr>
++                                                </tr>
++                                                {isOpen ? (
++                                                    <tr>
++                                                        <td colSpan={visibleColumns.length + 3} style={{ padding: '0 4px' }}>
++                                                            <RecordWorkflowPanel
++                                                                record={row}
++                                                                columns={visibleColumns}
++                                                                ctx={ctx}
++                                                                onView={() => onRowClick?.(row)}
++                                                                onClose={() => setOpenKey(null)}
++                                                            />
++                                                        </td>
++                                                    </tr>
++                                                ) : null}
++                                            </Fragment>
+                                         )
+                                     })}
+                                 </tbody>
+diff --git a/src/landing/components/MisTable.jsx b/src/landing/components/MisTable.jsx
+index 3cb3db9..1d36963 100644
+--- a/src/landing/components/MisTable.jsx
++++ b/src/landing/components/MisTable.jsx
+@@ -23,7 +23,7 @@ function initialsOf(name) {
+ /** Shared cells — same markup as the Employee dashboard records table. */
+ export function RecordIdCell({ row }) {
+     return (
+-        <span className="record-id-badge inline-block max-w-[130px] truncate align-middle" title={row.id}>
++        <span className="record-id-badge inline-block whitespace-nowrap align-middle" title={row.id}>
+             {row.id}
+         </span>
+     )
+diff --git a/src/landing/components/RecordDetailsModal.jsx b/src/landing/components/RecordDetailsModal.jsx
+index 6733471..f539f3f 100644
+--- a/src/landing/components/RecordDetailsModal.jsx
++++ b/src/landing/components/RecordDetailsModal.jsx
+@@ -6,6 +6,11 @@ import { useEffect } from 'react'
+ import StatusBadge from './StatusBadge.jsx'
+ 
+ export default function RecordDetailsModal({ row, columns, accent = '#0f6b7a', onClose }) {
++    // v11: bring the details popup into view when it opens.
++    useEffect(() => {
++        document.getElementById('fin-detail-title')?.closest('.fin-detail')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
++    }, [row])
++
+     useEffect(() => {
+         const onKey = (e) => e.key === 'Escape' && onClose()
+         document.addEventListener('keydown', onKey)
+diff --git a/src/landing/components/RecordWorkflowPanel.jsx b/src/landing/components/RecordWorkflowPanel.jsx
+new file mode 100644
+index 0000000..7c7f6fa
+--- /dev/null
++++ b/src/landing/components/RecordWorkflowPanel.jsx
+@@ -0,0 +1,105 @@
++/**
++ * v12 — accordion opened by the arrow next to a record in the Expense MIS:
++ * the record's details (the MIS fields currently shown) on the left, the Workflow Tracker on the right.
++ * Sticky to the left edge so it stays in view while the wide MIS table scrolls sideways.
++ */
++import WorkflowTracker from './WorkflowTracker.jsx'
++
++const card = {
++    background: '#fff',
++    border: '1px solid #e2e8f0',
++    borderRadius: 16,
++    boxShadow: '0 10px 26px rgba(76,98,168,.10)',
++    minWidth: 0,
++    overflow: 'hidden',
++}
++const head = {
++    display: 'flex',
++    alignItems: 'center',
++    justifyContent: 'space-between',
++    gap: 12,
++    padding: '14px 20px',
++    borderBottom: '1px solid #eef2f7',
++    background: 'linear-gradient(90deg,#f8fafc,#fff)',
++}
++
++export function ViewButton({ onClick, label }) {
++    return (
++        <button
++            type="button"
++            className="tfx-btn primary sm"
++            aria-label={label}
++            onClick={(e) => {
++                e.stopPropagation()
++                onClick()
++            }}
++        >
++            <i className="ri-external-link-line" aria-hidden />
++            View
++        </button>
++    )
++}
++
++export default function RecordWorkflowPanel({ record, columns, ctx, onView, onClose }) {
++    const kind = record?.process === 'advance' ? 'Expense Advance' : 'Expense Claim'
++    return (
++        <div
++            onClick={(e) => e.stopPropagation()}
++            style={{
++                position: 'sticky',
++                left: 4,
++                boxSizing: 'border-box',
++                width: 'min(1240px, calc(100vw - 96px))',
++                margin: '0 0 6px',
++                display: 'grid',
++                gridTemplateColumns: 'minmax(0,1fr) minmax(380px,480px)',
++                gap: 14,
++                alignItems: 'start',
++                cursor: 'default',
++                fontFamily: 'Inter, system-ui, sans-serif',
++            }}
++        >
++            <div style={card}>
++                <div style={head}>
++                    <div style={{ minWidth: 0 }}>
++                        <p style={{ margin: 0, fontSize: 16, fontWeight: 600, color: '#111827' }}>{kind}</p>
++                        <p style={{ margin: '3px 0 0', fontSize: 12, color: '#6b7280', wordBreak: 'break-all' }}>{record?.id || '—'}</p>
++                    </div>
++                    <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
++                        <ViewButton onClick={onView} label={`Open ${kind} form`} />
++                        <button
++                            type="button"
++                            className="tfx-btn secondary sm"
++                            onClick={(e) => {
++                                e.stopPropagation()
++                                onClose()
++                            }}
++                        >
++                            Close
++                        </button>
++                    </div>
++                </div>
++                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(180px,1fr))', gap: '14px 18px', padding: '16px 20px' }}>
++                    {columns.map((c) => (
++                        <div key={c.key} style={{ minWidth: 0 }}>
++                            <p
++                                style={{
++                                    margin: '0 0 5px',
++                                    fontSize: 11,
++                                    fontWeight: 600,
++                                    letterSpacing: '.06em',
++                                    textTransform: 'uppercase',
++                                    color: '#64748b',
++                                }}
++                            >
++                                {c.label}
++                            </p>
++                            <div style={{ fontSize: 13, color: '#0f172a', minWidth: 0, overflowWrap: 'anywhere' }}>{c.render(record, ctx)}</div>
++                        </div>
++                    ))}
++                </div>
++            </div>
++            <WorkflowTracker record={record} />
++        </div>
++    )
++}
+diff --git a/src/landing/components/WorkflowTracker.jsx b/src/landing/components/WorkflowTracker.jsx
+new file mode 100644
+index 0000000..5d0ef3d
+--- /dev/null
++++ b/src/landing/components/WorkflowTracker.jsx
+@@ -0,0 +1,306 @@
++/**
++ * v12 — Workflow Tracker for one Expense Claim / Expense Advance record.
++ *
++ * Reads the record's workflow from Kissflow's progress endpoint (read-only):
++ *   GET /process/2/{account}/{Travel_Expense_A00 | Refex_Advance_Management_A00}/{instanceId}/progress
++ * and draws it like Kissflow's Status dialog: Start, every parallel branch (Refex / Venwind / RMC …)
++ * with its own steps, then Completed. Styled as the Lead Tracker "Status Tracker" card.
++ *
++ * Styles are inline so the component looks the same regardless of the Tailwind build.
++ */
++import { useEffect, useState } from 'react'
++import { getClient } from '../../lib/kfWorkflow.js'
++import { ADVANCE_PROCESS, RMC_EXPENSE_PROCESS } from '../../config/rmcProcesses.js'
++
++const processIdFor = (record) => (record?.process === 'advance' ? ADVANCE_PROCESS.processId : RMC_EXPENSE_PROCESS.processId)
++
++/** Kissflow step / branch status → completed | inprogress | skipped | rejected | withdrawn | notstarted */
++export function stepKind(status) {
++    const s = String(status || '').trim().toLowerCase().replace(/[\s_-]+/g, '')
++    if (s.includes('completed') || s === 'approved') return 'completed'
++    if (s.includes('inprogress') || s === 'pending') return 'inprogress'
++    if (s.includes('skip')) return 'skipped'
++    if (s.includes('reject')) return 'rejected'
++    if (s.includes('withdraw')) return 'withdrawn'
++    return 'notstarted'
++}
++
++const LABEL = {
++    completed: 'Completed',
++    inprogress: 'In Progress',
++    skipped: 'Skipped',
++    rejected: 'Rejected',
++    withdrawn: 'Withdrawn',
++    notstarted: 'Not Started',
++}
++const PILL = {
++    completed: { background: '#dcfce7', color: '#15803d' },
++    inprogress: { background: '#dbeafe', color: '#1d4ed8' },
++    skipped: { background: '#f1f5f9', color: '#64748b' },
++    rejected: { background: '#fee2e2', color: '#b91c1c' },
++    withdrawn: { background: '#ffedd5', color: '#c2410c' },
++    notstarted: { background: '#111827', color: '#fff' },
++}
++
++function peopleOf(step, kind) {
++    const names = (list) =>
++        (Array.isArray(list) ? list : list ? [list] : []).map((p) => String(p?.Name || p?.name || p?.Email || '').trim()).filter(Boolean)
++    const acted = names(step?.ActedBy)
++    const assigned = names(step?.AssignedTo)
++    const done = ['completed', 'rejected', 'withdrawn'].includes(kind)
++    return [...new Set(done ? (acted.length ? acted : assigned) : assigned.length ? assigned : acted)]
++}
++
++function actedWhen(step) {
++    const raw = step?.ActedAt || step?._completed_at || ''
++    if (!raw) return ''
++    const d = new Date(raw)
++    if (Number.isNaN(d.getTime())) return String(raw)
++    return d.toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' })
++}
++
++/** Progress `Steps` → tree of { type: 'step' | 'branch', … } (branches come from a step's `Process` list). */
++export function buildWorkflowTree(steps) {
++    const out = []
++    for (const node of Array.isArray(steps) ? steps : []) {
++        if (!node || typeof node !== 'object') continue
++        const branches = Array.isArray(node.Process) ? node.Process : []
++        if (branches.length) {
++            for (const b of branches) {
++                out.push({
++                    type: 'branch',
++                    title: String(b?.ProcessName || b?.Name || b?.Id || 'Branch'),
++                    kind: stepKind(b?._status),
++                    steps: buildWorkflowTree(b?.Steps),
++                })
++            }
++            continue
++        }
++        const kind = stepKind(node._status)
++        out.push({
++            type: 'step',
++            title: String(node.Name || node.Id || 'Step'),
++            kind,
++            nodeType: String(node.NodeType || ''),
++            people: peopleOf(node, kind),
++            when: kind === 'completed' ? actedWhen(node) : '',
++        })
++    }
++    return out
++}
++
++const subtitleOf = (step) =>
++    [step.people.length ? step.people.join(', ') : /^(start|end)$/i.test(step.nodeType) ? '' : 'Unassigned', step.when].filter(Boolean).join(' · ')
++
++function StepDot({ kind }) {
++    const base = {
++        width: 22,
++        height: 22,
++        borderRadius: '50%',
++        display: 'flex',
++        alignItems: 'center',
++        justifyContent: 'center',
++        flexShrink: 0,
++        position: 'relative',
++        zIndex: 1,
++    }
++    if (kind === 'completed')
++        return (
++            <span style={{ ...base, background: '#16a34a', color: '#fff' }}>
++                <i className="ri-check-line" style={{ fontSize: 14 }} />
++            </span>
++        )
++    if (kind === 'inprogress')
++        return (
++            <span style={{ ...base, background: '#f59e0b' }}>
++                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#fff' }} />
++            </span>
++        )
++    if (kind === 'rejected')
++        return (
++            <span style={{ ...base, background: '#dc2626', color: '#fff' }}>
++                <i className="ri-close-line" style={{ fontSize: 14 }} />
++            </span>
++        )
++    return (
++        <span style={{ ...base, background: '#eef0f3' }}>
++            <span style={{ width: 6, height: 6, borderRadius: '50%', background: kind === 'skipped' ? '#cbd5e1' : '#6b7280' }} />
++        </span>
++    )
++}
++
++function StatusPill({ kind }) {
++    return (
++        <span
++            style={{
++                flexShrink: 0,
++                padding: '3px 9px',
++                borderRadius: 999,
++                fontSize: 11,
++                fontWeight: 600,
++                lineHeight: '16px',
++                whiteSpace: 'nowrap',
++                ...PILL[kind],
++            }}
++        >
++            {LABEL[kind]}
++        </span>
++    )
++}
++
++const connector = { position: 'absolute', left: 10, top: 24, bottom: 2, width: 2, background: '#e5e7eb' }
++
++function StepRow({ title, kind, sub, last }) {
++    return (
++        <li style={{ position: 'relative', display: 'flex', gap: 14, paddingBottom: last ? 0 : 20 }}>
++            {last ? null : <span aria-hidden style={connector} />}
++            <StepDot kind={kind} />
++            <div style={{ flex: 1, minWidth: 0 }}>
++                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
++                    <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#111827', lineHeight: '22px', wordBreak: 'break-word' }}>{title}</p>
++                    <StatusPill kind={kind} />
++                </div>
++                {sub ? <p style={{ margin: '4px 0 0', fontSize: 13, color: '#9ca3af', lineHeight: '19px', wordBreak: 'break-word' }}>{sub}</p> : null}
++            </div>
++        </li>
++    )
++}
++
++function BranchRow({ node, last }) {
++    const [open, setOpen] = useState(true)
++    return (
++        <li style={{ position: 'relative', paddingBottom: last ? 0 : 20 }}>
++            {last ? null : <span aria-hidden style={connector} />}
++            <button
++                type="button"
++                onClick={() => setOpen(!open)}
++                aria-expanded={open}
++                style={{
++                    position: 'relative',
++                    zIndex: 1,
++                    width: '100%',
++                    display: 'flex',
++                    alignItems: 'center',
++                    gap: 10,
++                    padding: '8px 10px 8px 0',
++                    border: 0,
++                    background: 'transparent',
++                    cursor: 'pointer',
++                    textAlign: 'left',
++                }}
++            >
++                <span
++                    style={{
++                        width: 22,
++                        height: 22,
++                        borderRadius: 6,
++                        background: '#eef2f7',
++                        color: '#475569',
++                        display: 'flex',
++                        alignItems: 'center',
++                        justifyContent: 'center',
++                        flexShrink: 0,
++                    }}
++                >
++                    <i className={open ? 'ri-arrow-down-s-fill' : 'ri-arrow-right-s-fill'} style={{ fontSize: 15 }} />
++                </span>
++                <span style={{ flex: 1, fontSize: 15, fontWeight: 700, color: '#111827' }}>{node.title}</span>
++                <StatusPill kind={node.kind} />
++            </button>
++            {open && node.steps.length ? (
++                <ol style={{ listStyle: 'none', margin: '10px 0 0', padding: '12px 0 12px 14px', marginLeft: 32, borderLeft: '2px solid #eef2f7' }}>
++                    {node.steps.map((s, i) =>
++                        s.type === 'branch' ? (
++                            <BranchRow key={i} node={s} last={i === node.steps.length - 1} />
++                        ) : (
++                            <StepRow key={i} title={s.title} kind={s.kind} sub={subtitleOf(s)} last={i === node.steps.length - 1} />
++                        )
++                    )}
++                </ol>
++            ) : null}
++        </li>
++    )
++}
++
++export function WorkflowList({ tree }) {
++    return (
++        <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
++            {tree.map((n, i) =>
++                n.type === 'branch' ? (
++                    <BranchRow key={i} node={n} last={i === tree.length - 1} />
++                ) : (
++                    <StepRow key={i} title={n.title} kind={n.kind} sub={subtitleOf(n)} last={i === tree.length - 1} />
++                )
++            )}
++        </ol>
++    )
++}
++
++/** Loads the record's workflow (progress endpoint) — { loading, tree, error }. */
++export function useWorkflowProgress(record) {
++    const [state, setState] = useState({ loading: true, tree: [], error: '' })
++    useEffect(() => {
++        let cancelled = false
++        setState({ loading: true, tree: [], error: '' })
++        ;(async () => {
++            const client = getClient()
++            const accountId = client?.account?._id
++            const instanceId = String(record?.instanceId || '').trim()
++            if (!client || typeof client.api !== 'function' || !accountId || !instanceId) {
++                if (!cancelled) setState({ loading: false, tree: [], error: 'The workflow is available inside Kissflow.' })
++                return
++            }
++            try {
++                const resp = await client.api(`/process/2/${accountId}/${processIdFor(record)}/${encodeURIComponent(instanceId)}/progress`, {
++                    method: 'GET',
++                    headers: { Accept: 'application/json' },
++                })
++                const progress = resp?.data ?? resp ?? null
++                if (!cancelled) setState({ loading: false, tree: buildWorkflowTree(progress?.Steps), error: '' })
++            } catch (e) {
++                console.warn('[EMS] workflow progress failed', e)
++                if (!cancelled) setState({ loading: false, tree: [], error: 'Could not load the workflow.' })
++            }
++        })()
++        return () => {
++            cancelled = true
++        }
++    }, [record?.instanceId, record?.process])
++    return state
++}
++
++/** The Workflow Tracker card. */
++export default function WorkflowTracker({ record, style }) {
++    const { loading, tree, error } = useWorkflowProgress(record)
++    const muted = { margin: 0, fontSize: 13, color: '#6b7280' }
++    return (
++        <div
++            style={{
++                background: '#fff',
++                border: '1px solid #e2e8f0',
++                borderRadius: 16,
++                boxShadow: '0 10px 26px rgba(76,98,168,.10)',
++                minWidth: 0,
++                overflow: 'hidden',
++                padding: '20px 22px',
++                ...style,
++            }}
++        >
++            <p style={{ margin: '0 0 18px', fontSize: 17, fontWeight: 700, color: '#111827' }}>Workflow Tracker</p>
++            <div style={{ maxHeight: 560, overflowY: 'auto', paddingRight: 2 }}>
++                {loading ? (
++                    <div style={{ padding: '26px 0', textAlign: 'center', color: '#6b7280', fontSize: 13 }}>
++                        <i className="ri-loader-4-line draft-delete-spinner" style={{ fontSize: 22, display: 'inline-block' }} />
++                        <p style={{ margin: '8px 0 0' }}>Loading workflow…</p>
++                    </div>
++                ) : error ? (
++                    <p style={muted}>{error}</p>
++                ) : tree.length ? (
++                    <WorkflowList tree={tree} />
++                ) : (
++                    <p style={muted}>No workflow steps found for this record.</p>
++                )}
++            </div>
++        </div>
++    )
++}
+diff --git a/src/landing/index.jsx b/src/landing/index.jsx
+index 88eca63..8a05ce0 100644
+--- a/src/landing/index.jsx
++++ b/src/landing/index.jsx
+@@ -155,18 +155,28 @@ function workflowStage(row) {
+ }
+ 
+ /**
+- * Expense MIS record views (top right of the MIS), shown for both Me and My Team.
++ * Expense MIS record views (top right of the MIS).
+  * In Progress / Completed split the scope's records by stage; Draft (own drafts), My Tasks and
+  * Participated load their own lists.
++ * v12: Me shows Draft / In Progress / Completed; My Team shows My Tasks (pending with the user) and
++ * Participated (only records with the "Approved" status).
+  */
+ const MIS_VIEWS = [
+-    { key: 'draft', label: 'Draft', fetchView: 'draft' },
+-    { key: 'inProgress', label: 'In Progress', filter: (r) => workflowStage(r) === 'inProgress' },
+-    { key: 'completed', label: 'Completed', filter: (r) => workflowStage(r) === 'completed' },
+-    { key: 'myTasks', label: 'My Tasks', fetchView: 'myTasks' },
+-    { key: 'participated', label: 'Participated', fetchView: 'participated' },
++    { key: 'draft', label: 'Draft', fetchView: 'draft', scopes: ['me'] },
++    { key: 'inProgress', label: 'In Progress', filter: (r) => workflowStage(r) === 'inProgress', scopes: ['me'] },
++    { key: 'completed', label: 'Completed', filter: (r) => workflowStage(r) === 'completed', scopes: ['me'] },
++    { key: 'myTasks', label: 'My Tasks', fetchView: 'myTasks', scopes: ['team'] },
++    {
++        key: 'participated',
++        label: 'Participated',
++        fetchView: 'participated',
++        scopes: ['team'],
++        rowFilter: (r) => statusBucket(r) === 'approved',
++    },
+ ]
+-const DEFAULT_VIEW = { me: 'inProgress', team: 'inProgress' }
++const misViewsFor = (scope) => MIS_VIEWS.filter((v) => v.scopes.includes(scope))
++/** v11: My Team opens on My Tasks. */
++const DEFAULT_VIEW = { me: 'inProgress', team: 'myTasks' }
+ 
+ /** Type cards reuse the summary card (`.tfx-kpi.<variant>` colours) with their own icon. */
+ const TYPE_CARD_LOOK = {
+@@ -334,19 +344,43 @@ function SatelliteCreate({ onCreate }) {
+         </div>
+     )
+ }
+-function ScopeSwitch({ scope, onChange }) {
++/** v11: `lockTeam` greys out My Team (Employee-only users). */
++function ScopeSwitch({ scope, onChange, lockTeam = false }) {
+     return (
+         <div className="fin-scope" role="group" aria-label="Records">
+-            {SCOPES.map((s) => (
+-                <button key={s.id} type="button" aria-pressed={scope === s.id} className={scope === s.id ? 'is-active' : ''} onClick={() => onChange(s.id)}>
+-                    <span className="fin-scope-long">{s.label}</span>
+-                    <span className="fin-scope-short">{s.short}</span>
+-                </button>
+-            ))}
++            {SCOPES.map((s) => {
++                const locked = lockTeam && s.id === 'team'
++                return (
++                    <button
++                        key={s.id}
++                        type="button"
++                        aria-pressed={scope === s.id}
++                        className={scope === s.id ? 'is-active' : ''}
++                        disabled={locked}
++                        aria-disabled={locked}
++                        title={locked ? 'My Team is not available for the Employee role' : undefined}
++                        style={locked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
++                        onClick={() => {
++                            if (!locked) onChange(s.id)
++                        }}
++                    >
++                        <span className="fin-scope-long">{s.label}</span>
++                        <span className="fin-scope-short">{s.short}</span>
++                    </button>
++                )
++            })}
+         </div>
+     )
+ }
+ 
++/** v11: true when every app role of the user is "Employee" (no approver / finance role). */
++function isEmployeeOnly(client) {
++    const u = client?.user
++    const roles = Array.isArray(u?.AppRoles) ? u.AppRoles : Array.isArray(u?.Roles) ? u.Roles : Array.isArray(u?.roles) ? u.roles : []
++    const names = roles.map((r) => String(typeof r === 'string' ? r : r?.Name || r?.name || '').trim().toLowerCase()).filter(Boolean)
++    return names.length > 0 && names.every((n) => n === 'employee')
++}
++
+ const emptyData = () => ({ expense: { rows: [], loading: true, error: '' }, advance: { rows: [], loading: true, error: '' } })
+ 
+ export function DefaultLandingComponent() {
+@@ -480,6 +514,10 @@ export function DefaultLandingComponent() {
+ 
+     const roleClient = typeof window !== 'undefined' && window.kf ? window.kf : kf
+     const currentRoleName = resolveCurrentRoleName(roleClient)
++    const employeeOnly = isEmployeeOnly(roleClient)
++    useEffect(() => {
++        if (employeeOnly && scope === 'team') setScope('me')
++    }, [employeeOnly, scope])
+     const roleCopy = useMemo(() => resolveRoleCopy(currentRoleName), [currentRoleName])
+ 
+     /** Records + Org Employee Master (company / entity), cached per record. */
+@@ -689,7 +727,7 @@ export function DefaultLandingComponent() {
+     const fromScope = Boolean(view.filter)
+     const { viewClaims, viewAdvances, viewRecords } = useMemo(() => {
+         const rowsOf = (key) => {
+-            const rows = fromScope ? fdata[key].rows.filter(view.filter || (() => true)) : fviewData[key].rows
++            const rows = fromScope ? fdata[key].rows.filter(view.filter || (() => true)) : fviewData[key].rows.filter(view.rowFilter || (() => true))
+             return rows
+         }
+         const claims = rowsOf('expense')
+@@ -844,8 +882,8 @@ export function DefaultLandingComponent() {
+     const errors = [...new Set([data.expense.error, data.advance.error].filter(Boolean))]
+     const viewSource = fromScope ? data : viewData
+     const loading = misTab === 'all' ? viewSource.expense.loading || viewSource.advance.loading : viewSource[misTab].loading
+-    /** Drafts, In Progress and Completed records can be deleted; Kissflow allows it for the owner's drafts or a process admin. */
+-    const canDelete = view.key === 'draft' || Boolean(view.filter)
++    /** v11: only drafts can be deleted. */
++    const canDelete = view.key === 'draft'
+     const cardsLoading = data.expense.loading && data.advance.loading && !allRecords.length
+ 
+     return (
+@@ -919,7 +957,7 @@ export function DefaultLandingComponent() {
+                 {/* Top-right corner: "+" hub (Expense Claim / Expense Advance pills) beside the Me / My Team switch */}
+                 <div className="fin-hero-actions">
+                     <SatelliteCreate onCreate={openCreate} />
+-                    <ScopeSwitch scope={scope} onChange={handleScopeChange} />
++                    <ScopeSwitch scope={scope} onChange={handleScopeChange} lockTeam={employeeOnly} />
+                 </div>
+             </section>
+ 
+@@ -1006,7 +1044,7 @@ export function DefaultLandingComponent() {
+                 <FinanceMis
+                     sectionRef={recordsSectionRef}
+                     subtitle={`${scopeDef(scope).label} · ${view.label} · expense claims and advances`}
+-                    recordViews={MIS_VIEWS}
++                    recordViews={misViewsFor(scope)}
+                     activeView={view.key}
+                     onViewChange={handleViewChange}
+                     tabs={tabs}
+diff --git a/src/landing/mappers/advanceMapper.js b/src/landing/mappers/advanceMapper.js
+index 862f96d..426ee9f 100644
+--- a/src/landing/mappers/advanceMapper.js
++++ b/src/landing/mappers/advanceMapper.js
+@@ -32,7 +32,7 @@ function resolveRequestedAmount(row, isException) {
+ /** `Advance_Id` when Kissflow has filled its sequence; otherwise `ADV-` + `_request_number` (unique per process). */
+ function advanceId(row) {
+     const sequenced = toText(row?.Advance_Id).trim()
+-    if (/\d$/.test(sequenced)) return sequenced
++    if (sequenced) return sequenced // v11: show Kissflow's Advance_Id exactly as stored
+     const n = toNumber(row?._request_number)
+     if (n > 0) return `ADV-${String(Math.round(n)).padStart(4, '0')}`
+     return firstNonEmpty(row?._id, row?.Name)
+@@ -84,8 +84,10 @@ export function mapAdvanceRow(row, rowIndex) {
+         /** Org Employee Master lookup keys (company / entity filters; org_EMDB carries only code + email). */
+         employeeCode: refAttr(row?.org_EMDB, ['Name']) || '',
+         employeeEmail: firstNonEmpty(refAttr(row?.org_EMDB, ['EMAIL_ADDRESS_2']), row?.Created_By_Email) || '',
+-        entityName: firstNonEmpty(row?.EntitySCIM, row?.Entity_Org, refAttr(row?.org_EMDB, ['LEGAL_ENTITY_CODE_1'])) || '',
+-        companyName: firstNonEmpty(refAttr(row?.org_EMDB, ['Company_Name']), row?.CompanySCIM, row?.Created_By_Company) || '',
++        // v11: Org_Employee_Master_1 values take priority over the record's own fields.
++        entityName: firstNonEmpty(refAttr(row?.org_EMDB, ['LEGAL_ENTITY_CODE_1']), row?.EntitySCIM, row?.Entity_Org) || '',
++        companyName:
++            firstNonEmpty(refAttr(row?.org_EMDB, ['Company_Name', 'REFEX_COMPANY_NAME_1']), row?.CompanySCIM, row?.Created_By_Company) || '',
+         /** Raised = advance requested (exception amount when an exception was raised). */
+         totalRaised: amount,
+         /** Claimed = amount approved once the advance is claimed (completed); 0 while it is still in progress. */
+diff --git a/src/landing/mappers/expenseMapper.js b/src/landing/mappers/expenseMapper.js
+index a03136c..f842d19 100644
+--- a/src/landing/mappers/expenseMapper.js
++++ b/src/landing/mappers/expenseMapper.js
+@@ -118,7 +118,14 @@ export function mapExpenseRow(row, rowIndex) {
+ 
+     return {
+         process: 'expense',
+-        id: firstNonEmpty(row?.Expense_ID, row?.Name, row?._id) || `ROW-${rowIndex + 1}`,
++        // v11: drafts (no Expense ID yet) show "Draft"; the Name's "raised for ..." suffix is dropped.
++        id:
++            firstNonEmpty(
++                row?.Expense_ID,
++                toText(row?.Name).split(/\s+raised for\b/i)[0],
++                /^draft$/i.test(toText(row?._status).trim()) ? 'Draft' : '',
++                row?._id
++            ) || `ROW-${rowIndex + 1}`,
+         date: toDateText(requestedRaw),
+         dateMs: dateRawToMs(requestedRaw),
+         typeKeys,
+@@ -142,16 +149,18 @@ export function mapExpenseRow(row, rowIndex) {
+         employeeCode: refAttr(row?.Employee_Record, ['Name']) || '',
+         employeeEmail: firstNonEmpty(refAttr(row?.Employee_Record, ['EMAIL_ADDRESS_2']), row?.Requester_Email) || '',
+         entityName:
++            // v11: Org_Employee_Master_1 values take priority over the record's own fields.
+             firstNonEmpty(
++                refAttr(row?.Employee_Record, ['LEGAL_ENTITY_CODE_1']),
+                 row?.Entity_1,
+                 row?.Entity,
+                 row?.EntitySCIM,
+                 row?.employee_entity,
+-                row?.Req_Entity,
+-                refAttr(row?.Employee_Record, ['LEGAL_ENTITY_CODE_1'])
++                row?.Req_Entity
+             ) || '',
+         companyName:
+-            firstNonEmpty(refAttr(row?.Employee_Record, ['REFEX_COMPANY_NAME_1']), row?.Company__SCIM, row?.Employee_Org_Type) || '',
++            firstNonEmpty(refAttr(row?.Employee_Record, ['Company_Name', 'REFEX_COMPANY_NAME_1']), row?.Company__SCIM, row?.Employee_Org_Type) ||
++            '',
+         /** Raised = what the employee submitted; falls back to the claim amount when the raised fields are empty. */
+         totalRaised: firstPositiveNumber(row, RAISED_AMOUNT_FIELDS) || amount,
+         /** Claimed = what is claimable after policy checks (site claims carry it on the site / single-bill fields). */
+diff --git a/src/landing/misColumns.jsx b/src/landing/misColumns.jsx
+index 40eb12c..b2e0237 100644
+--- a/src/landing/misColumns.jsx
++++ b/src/landing/misColumns.jsx
+@@ -113,7 +113,17 @@ const CLAIM_TYPE_AMOUNT_COLUMNS = [{ key: 'food', label: 'Food Claim' }].map(({
+     }
+ })
+ 
+-function buildFinanceColumns({ idLabel, typeLabel, statusLabels, withSla, extraAfterClaimed = [], leading = [], afterType = [], amountLabel = 'Amount' }) {
++function buildFinanceColumns({
++    idLabel,
++    typeLabel,
++    statusLabels,
++    withSla,
++    extraAfterClaimed = [],
++    leading = [],
++    afterType = [],
++    amountLabel = 'Amount',
++    omit = [],
++}) {
+     const labelsFor = (row) => (typeof statusLabels === 'function' ? statusLabels(row) : statusLabels)
+     const columns = [
+         {
+@@ -194,7 +204,7 @@ function buildFinanceColumns({ idLabel, typeLabel, statusLabels, withSla, extraA
+             csv: (row) => formatSlaExport(row.deadlineAtMs, row.deadline),
+         })
+     }
+-    return columns
++    return columns.filter((col) => !omit.includes(col.key))
+ }
+ 
+ export function buildExpenseColumns(roleCopy) {
+@@ -202,6 +212,8 @@ export function buildExpenseColumns(roleCopy) {
+         idLabel: 'Expense ID',
+         typeLabel: 'Expense Type',
+         afterType: CLAIM_TYPE_AMOUNT_COLUMNS,
++        // v11: Expense Claim tab hides Food Claim, Amount and Total Claimed.
++        omit: ['type_food', 'amount', 'totalClaimed'],
+         statusLabels: { approved: roleCopy?.summaryApprovedLabel || 'Approved', pending: 'Pending', rejected: 'Rejected' },
+         withSla: true,
+     })
+@@ -232,5 +244,7 @@ export function buildAdvanceColumns() {
+         statusLabels: ADVANCE_STATUS_LABELS,
+         withSla: false,
+         extraAfterClaimed: ADVANCE_EXTRA_COLUMNS,
++        // v11: Expense Advance tab hides Total Raised, Total Claimed and Advance Period.
++        omit: ['totalRaised', 'totalClaimed', 'period'],
+     })
+ }
+diff --git a/src/lib/employeeMaster.js b/src/lib/employeeMaster.js
+index ccdcc1f..58c5ed4 100644
+--- a/src/lib/employeeMaster.js
++++ b/src/lib/employeeMaster.js
+@@ -31,7 +31,8 @@ export async function loadEmployeeMaster({ apiGet }, accountId) {
+         }
+         const rows = Array.isArray(resp?.Data) ? resp.Data : Array.isArray(resp?.data) ? resp.data : []
+         for (const r of rows) {
+-            const company = toText(r?.[companyField]).trim()
++            // v11: dataset "Company Name" first, REFEX_COMPANY_NAME_1 while that column is empty.
++            const company = firstNonEmpty(r?.Company_Name, r?.[companyField])
+             const entity = toText(r?.[entityField]).trim()
+             const emp = { company, entity }
+             const code = norm(r?.[codeField])
+@@ -69,7 +70,8 @@ export function withEmployeeMaster(row, master) {
+         ...row,
+         filterCompany,
+         filterEntity,
+-        companyName: row.companyName || filterCompany,
+-        entityName: row.entityName || filterEntity,
++        // v11: dataset values take priority over the record's own fields.
++        companyName: filterCompany,
++        entityName: filterEntity,
+     }
+ }
+diff --git a/src/lib/kfWorkflow.js b/src/lib/kfWorkflow.js
+index b5e9964..4788eef 100644
+--- a/src/lib/kfWorkflow.js
++++ b/src/lib/kfWorkflow.js
+@@ -3,8 +3,8 @@
+  * parameterized by process so the Expense and Advance processes share one proven path.
+  */
+ import { kf } from '../sdk/index.js'
+-import { APP_ID } from '../config/rmcProcesses.js'
+-import { cellToId, firstNonEmptyCellId } from './kfValues.js'
++import { ADVANCE_PROCESS, APP_ID } from '../config/rmcProcesses.js'
++import { cellToId, firstNonEmptyCellId, firstPositiveNumber } from './kfValues.js'
+ 
+ const PAGE_SIZE = 2000
+ const MAX_PAGES = 20
+@@ -145,27 +145,19 @@ export async function fetchParticipatedRows({ apiGet, apiCall }, accountId, proc
+ }
+ 
+ /**
+- * All Items — every submitted instance of the process from the admin item list (needs process admin /
+- * finance access). Without admin access it falls back to everything the user can reach:
+- * My Items, My Tasks and Participated.
++ * All Items — everything the user can reach: My Items, My Tasks and Participated.
++ * v11: no longer uses the admin item list, so every record shown opens the user's own form
++ * (same approach as the reference project expense-management-og).
+  */
+ export async function fetchAllItemsRows(api, accountId, processDef) {
+     const allRows = []
+     const seen = new Set()
+-    await collectPagedRows(
+-        api.apiGet,
+-        (page) => `/process/2/${accountId}/admin/${processDef.processId}/item?page_number=${page}&page_size=${PAGE_SIZE}&_application_id=${APP_ID}`,
+-        seen,
+-        allRows
+-    )
+-    const extra = allRows.length
+-        ? []
+-        : await Promise.all([
+-              fetchMyItemsRows(api, accountId, processDef),
+-              fetchPendingTaskRows(api, accountId, processDef),
+-              fetchParticipatedRows(api, accountId, processDef),
+-          ])
+-    for (const row of extra.flat()) {
++    const lists = await Promise.all([
++        fetchMyItemsRows(api, accountId, processDef),
++        fetchPendingTaskRows(api, accountId, processDef),
++        fetchParticipatedRows(api, accountId, processDef),
++    ])
++    for (const row of lists.flat()) {
+         const id = cellToId(row?._id)
+         if (!id || seen.has(id)) continue
+         seen.add(id)
+@@ -243,6 +235,34 @@ export function enrichWorkflowRowWithReport(workflowRow, reportRow) {
+     return next
+ }
+ 
++const ADVANCE_AMOUNT_FIELDS = ['Advance_Amount', 'Advance_Amount_1', 'Required_Advance_Amount', 'Required_Advance_Amount_1']
++
++/**
++ * v11: Kissflow's list APIs do not return the advance amount fields, so for advances without an amount
++ * the amount is read from each advance's own record (6 requests at a time).
++ */
++async function hydrateAdvanceAmounts(api, accountId, processDef, rows) {
++    const pending = rows
++        .map((_, i) => i)
++        .filter((i) => firstPositiveNumber(rows[i], ADVANCE_AMOUNT_FIELDS) <= 0 && cellToId(rows[i]?._id) && cellToId(rows[i]?._activity_instance_id))
++    let next = 0
++    const worker = async () => {
++        while (next < pending.length) {
++            const i = pending[next++]
++            const row = rows[i]
++            try {
++                const item = await api.apiGet(
++                    `/process/2/${accountId}/${processDef.processId}/${cellToId(row._id)}/${cellToId(row._activity_instance_id)}?_application_id=${APP_ID}`
++                )
++                if (item && item._id && !item.ErrorJson) rows[i] = enrichWorkflowRowWithReport(row, item)
++            } catch {
++                /* keep the list row */
++            }
++        }
++    }
++    await Promise.all(Array.from({ length: Math.min(6, pending.length) }, worker))
++}
++
+ /** Workflow rows for a record view (`myItems` | `myTasks` | `participated`), enriched from the process report. */
+ export async function fetchProcessRows(api, accountId, processDef, viewKey) {
+     const view = RECORD_VIEWS.find((v) => v.key === viewKey) || RECORD_VIEWS[0]
+@@ -250,10 +270,12 @@ export async function fetchProcessRows(api, accountId, processDef, viewKey) {
+         view.fetch(api, accountId, processDef),
+         fetchReportEnrichmentMap(api, accountId, processDef),
+     ])
+-    return workflowRows.map((rawRow) => {
++    const rows = workflowRows.map((rawRow) => {
+         const key = cellToId(rawRow?._id)
+         return enrichWorkflowRowWithReport(rawRow, key ? reportMap.get(key) : null)
+     })
++    if (processDef.processId === ADVANCE_PROCESS.processId) await hydrateAdvanceAmounts(api, accountId, processDef, rows)
++    return rows
+ }
+ 
+ /**
+@@ -382,14 +404,22 @@ function unwrapProcessItem(resp) {
+     }
+ }
+ 
+-/** Opens a process form through the SDK; reports failures to the user. */
++/**
++ * Opens a process form through the SDK; reports failures to the user.
++ * v11: does not wait for openForm — Kissflow never reports the form closing, which used to block
++ * every click after the first one.
++ */
+ async function openProcessForm(client, process, item, label) {
+-    try {
+-        await process.openForm(item)
+-    } catch (e) {
++    const fail = (e) => {
+         console.error('openForm failed', e)
+         showInfo(client, `Unable to open the ${label} form.`)
+     }
++    try {
++        const pending = process.openForm(item)
++        if (pending && typeof pending.catch === 'function') pending.catch(fail)
++    } catch (e) {
++        fail(e)
++    }
+ }
+ 
+ /**
+@@ -449,6 +479,59 @@ async function findOpenableActivity(client, processId, instanceId, candidates) {
+     return ''
+ }
+ 
++/**
++ * v11: every activity instance the user has on a record — from My Items, My Tasks (pending) and
++ * Participated — so a record whose current step belongs to someone else can still open the user's own step.
++ */
++async function findUserActivityIds(client, processId, instanceId) {
++    const accountId = client?.account?._id
++    if (!accountId || typeof client?.api !== 'function') return []
++    const { apiGet } = createApi(client)
++    const needle = String(instanceId).trim()
++    const ids = []
++    const collect = (resp) => {
++        for (const row of rowsOf(resp)) {
++            if (String(row?._id || '').trim() !== needle) continue
++            ids.push(...[row._activity_instance_id, row._context_activity_instance_id].flat().map((v) => cellToId(v)).filter(Boolean))
++        }
++    }
++    try {
++        collect(
++            await apiGet(
++                `/process/2/${accountId}/${processId}/myitems?apply_preference=true&skip_aggregation=true&_application_id=${APP_ID}&page_number=1&page_size=${PAGE_SIZE}`
++            )
++        )
++    } catch {
++        /* no own items */
++    }
++    const lists = [
++        ['pending', (act) => `/process/2/${accountId}/${processId}/pending/${act}?page_number=1&page_size=${PAGE_SIZE}&skip_aggregation=true&_application_id=${APP_ID}`],
++        [
++            'participated',
++            (act) =>
++                `/process/2/${accountId}/${processId}/participated/activity/${act}?page_number=1&page_size=${PAGE_SIZE}&skip_aggregation=true&_application_id=${APP_ID}`,
++        ],
++    ]
++    for (const [kind, listUrl] of lists) {
++        let steps
++        try {
++            steps = await apiGet(`/process/2/${accountId}/${processId}/${kind}/activity/count?_application_id=${APP_ID}`)
++        } catch {
++            continue
++        }
++        for (const step of normalizeStepsList(steps)) {
++            const act = cellToId(step?._id)
++            if (!act) continue
++            try {
++                collect(await apiGet(listUrl(act)))
++            } catch {
++                /* step not readable */
++            }
++        }
++    }
++    return [...new Set(ids)]
++}
++
+ /**
+  * Opens an existing record in its process form with workflow context (instance + activity).
+  * Resolves to true when the form was opened, false when Kissflow will not open it for this user
+@@ -466,7 +549,15 @@ export async function openRecordForm(processDef, record, label) {
+         const own = await resolveActivityIdFromMyitems(client, processDef.processId, instanceId)
+         if (own) candidates.push(own)
+     }
+-    const actId = await findOpenableActivity(client, processDef.processId, instanceId, candidates)
++    const actId =
++        (await findOpenableActivity(client, processDef.processId, instanceId, candidates)) ||
++        // v11: fall back to the user's own activity on the record (My Items / My Tasks / Participated).
++        (await findOpenableActivity(
++            client,
++            processDef.processId,
++            instanceId,
++            (await findUserActivityIds(client, processDef.processId, instanceId)).filter((id) => !candidates.includes(id))
++        ))
+     if (!actId) return false
+ 
+     if (!processDef.popupId) {
